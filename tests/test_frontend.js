@@ -6290,8 +6290,12 @@ test('the board reads itself once, on scroll, and never asks for the id ledger',
     observe(target) { this.target = target; }
     disconnect() { this.disconnected = (this.disconnected || 0) + 1; }
   }
-  const view = loadBoardView({ homc: homcSnapshotFixture([
-    homcRowFixture('homc:nova-7b|example-labs')]) });
+  // The fixture was collected in November, but it is read in December.
+  const clock = testClock('2026-12-01T19:29:00.000Z');
+  const view = loadBoardView({
+    homc: homcSnapshotFixture([homcRowFixture('homc:nova-7b|example-labs')]),
+    globals: { Date: clock.Date },
+  });
   const app = await startHomcApp(view, { IntersectionObserver });
   const homc = observers.find(observer => observer.target === view.element('homc'));
   assert.ok(homc, 'the model list board is watched, not downloaded at boot');
@@ -6304,7 +6308,7 @@ test('the board reads itself once, on scroll, and never asks for the id ledger',
   assert.equal(asked(), 1);
   assert.equal(homc.disconnected, 1);
   assert.match(view.element('homcCheckedAt').textContent,
-    /最近成功读取快照 2026-11-\d{2} \d{2}:\d{2} UTC · 采集由每日工作流完成/);
+    /最近成功读取快照 2026-12-01 19:29 UTC · 采集由每日工作流完成/);
   assert.match(view.element('homcCheckedAt').textContent, /本次抓取 1 个文件，读到 253 KB/);
   assert.match(view.element('homcCheckedAt').textContent, /快照 78 KB（预算 160 KB）/,
     'the size the collector reported for the file the reader just downloaded');
