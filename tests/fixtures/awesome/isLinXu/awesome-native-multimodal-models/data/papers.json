@@ -1,0 +1,7 @@
+{
+  "papers": {
+    "2610.00101": {"title": "Multimodal model benchmark", "published": "2026-10-03", "categories": ["omni"]},
+    "2610.00102": {"title": "Unified visual understanding", "published": "2026-10-04", "categories": ["unified-ug"]},
+    "2610.00103": {"title": "Video tokenization", "published": "2026-10-05", "categories": ["tokenizers"]}
+  }
+}

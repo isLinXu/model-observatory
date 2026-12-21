@@ -5,7 +5,7 @@ Six hand- or bot-maintained lists are read every day. They are deliberately not
 merged into one parser, because they are not the same object:
 
 * ``markdown-table``  a Markdown table whose header differs per section
-  (awesome-agent-world-model, awesome-native-multimodal-models, BradyFU)
+  (awesome-agent-world-model, BradyFU)
 * ``machine-json``    the list publishes its own JSON index
   (awesome-visual-reasoning: ``data/papers.json`` + ``data/stats.json``)
 * ``topic-archives``  one index page per topic; each month becomes a new file
@@ -183,10 +183,11 @@ SOURCES: tuple[dict[str, Any], ...] = (
     },
     {
         "id": "isLinXu/awesome-native-multimodal-models",
-        "kind": "markdown-table",
-        "paths": ("README.md",),
-        "cadence_path": "README.md",
-        "badge_path": "README.md",
+        "kind": "machine-json",
+        "paths": ("data/stats.json", "data/papers.json"),
+        "cadence_path": "data/papers.json",
+        # The old README rows and the canonical arXiv index differ in scope.
+        "ledger_source": "papers-json",
     },
     {
         "id": "isLinXu/awesome-visual-reasoning",
@@ -1195,7 +1196,14 @@ def build_repo_row(source: dict, fetcher: Fetcher, previous: dict, ledger: dict,
                    "stalled": None, "commits_seen": 0}
     ids = topic_ids(data.get("topics") or []) if source["kind"] == "topic-archives" \
         else sorted({str(row["id"]) for row in entries})
-    outcome = diff_ids(ledger_ids(ledger.get(repo)), ids, ledger_capped(ledger.get(repo)))
+    prior = ledger.get(repo)
+    ledger_source = source.get("ledger_source")
+    source_changed = ledger_source is not None and (
+        isinstance(prior, (dict, list)) or (old.get("kind") not in (None, source["kind"]))
+    ) and (not isinstance(prior, dict) or prior.get("source") != ledger_source)
+    if source_changed:
+        prior = None
+    outcome = diff_ids(ledger_ids(prior), ids, ledger_capped(prior))
     capped = ids[:LEDGER_ID_LIMIT]
     if len(ids) > LEDGER_ID_LIMIT:
         outcome["truncated"] = True
@@ -1205,6 +1213,9 @@ def build_repo_row(source: dict, fetcher: Fetcher, previous: dict, ledger: dict,
         outcome = {"baseline": True, "added": None, "removed": None, "held": len(ids),
                    "truncated": outcome.get("truncated", False),
                    "note": "一次性调研报告，没有更新流：只登记基线，不声称新增或移出。"}
+    elif source_changed:
+        outcome.update(source_changed=True, note="条目来源已变更，本次只重建基线，不报新增或移出。")
+        add_note(warnings, f"{repo}：条目来源已变更，本次只重建基线。")
     elif outcome["baseline"]:
         outcome["note"] = "首次读到这份清单：本次只建立基线，明日起的新增与移出才是可信的变化量。"
         add_note(warnings, f"{repo}：首次建立条目基线，本次不报新增。")
@@ -1288,6 +1299,8 @@ def collect(at: dt.datetime, *, sources: tuple[dict, ...] = SOURCES,
             # cannot tell apart from a whole list would read as fake new arrivals.
             new_ledger[row["id"]] = {"captured_at": row["captured_at"], "ids": ids,
                                      "capped": bool((row.get("diff") or {}).get("truncated"))}
+            if source.get("ledger_source") is not None:
+                new_ledger[row["id"]]["source"] = source["ledger_source"]
         elif old_ledger.get(row["id"]) is not None:
             new_ledger[row["id"]] = old_ledger[row["id"]]
         fetched[row["id"]] = row
@@ -1390,7 +1403,8 @@ def compare_rows(previous: list[dict], rows: list[dict]) -> dict:
         if old is None:
             changes["added"].append(row["id"])
             continue
-        delta = _num(row, "entries") - _num(old, "entries")
+        delta = (0 if (row.get("diff") or {}).get("source_changed")
+                 else _num(row, "entries") - _num(old, "entries"))
         if delta > 0:
             changes["grown"].append({"id": row["id"], "delta": delta})
         elif delta < 0:
