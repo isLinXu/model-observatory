@@ -9,6 +9,9 @@ from unittest.mock import patch
 from scripts import collect_awesome as ca
 
 FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures" / "awesome"
+NATIVE_REPO = "isLinXu/awesome-native-multimodal-models"
+LEGACY_NATIVE = {"id": NATIVE_REPO, "kind": "markdown-table",
+                 "paths": ("README.md",), "cadence_path": "README.md"}
 
 
 def at(day="2026-11-02", hour=12, minute=0):
@@ -118,12 +121,11 @@ class KindTest(CopyOfFixtures):
     def test_a_link_back_into_the_list_itself_is_not_an_entry(self):
         # The README's own "Interactive Visualizations" table links to that
         # repository's Pages site: navigation, not papers.
-        row = row_of(self.result, "isLinXu/awesome-native-multimodal-models")
+        legacy = run(sources=(LEGACY_NATIVE,))
+        row = row_of(legacy, NATIVE_REPO)
         self.assertEqual(row["measured"]["entries"], 8)
-        self.assertNotIn("taxonomy.html", titles(self.result,
-                                                 "isLinXu/awesome-native-multimodal-models"))
-        self.assertNotIn("timeline.html", titles(self.result,
-                                                 "isLinXu/awesome-native-multimodal-models"))
+        self.assertNotIn("taxonomy.html", titles(legacy, NATIVE_REPO))
+        self.assertNotIn("timeline.html", titles(legacy, NATIVE_REPO))
 
     def test_a_report_row_without_a_link_is_still_a_paper_when_it_has_a_venue(self):
         row = row_of(self.result, "isLinXu/idea-research-list")
@@ -174,7 +176,7 @@ class MeasuredAgainstSelfReportedTest(CopyOfFixtures):
         summary = self.result["payload"]["summary"]
         own = [row for row in self.result["payload"]["repos"]
                if not row["upstream"] and row["status"] == "ok"]
-        self.assertEqual(summary["entries_measured"], 100)
+        self.assertEqual(summary["entries_measured"], 95)
         self.assertEqual(summary["entries_measured"],
                          sum(row["measured"]["entries"] for row in own))
         self.assertNotEqual(summary["entries_measured"], 100 + 796)
@@ -222,7 +224,7 @@ class UpstreamAndStallTest(CopyOfFixtures):
         summary = self.result["payload"]["summary"]
         self.assertEqual(summary["entries_upstream"], 8)
         self.assertEqual(summary["upstream_repos"], 1)
-        self.assertEqual(summary["entries_measured"], 100)
+        self.assertEqual(summary["entries_measured"], 95)
         self.assertTrue(row_of(self.result,
                                "BradyFU/Awesome-Multimodal-Large-Language-Models")["upstream"])
 
@@ -257,6 +259,53 @@ class UpstreamAndStallTest(CopyOfFixtures):
 
 
 class LedgerTest(CopyOfFixtures):
+    def test_native_index_migration_preserves_other_ledgers_and_resumes_diffs(self):
+        source = next(source for source in ca.SOURCES if source["id"] == NATIVE_REPO)
+        self.assertEqual(source["cadence_path"], "data/papers.json")
+        old_sources = tuple(LEGACY_NATIVE if s["id"] == NATIVE_REPO else s for s in ca.SOURCES)
+        old = run(sources=old_sources)
+        previous = old["payload"]
+        ledger = old["ledger"]
+
+        missing = self.mutated(f"{NATIVE_REPO}/data/papers.json")
+        failed = run(directory=missing, previous=previous, ledger=ledger)
+        self.assertEqual(row_of(failed, NATIVE_REPO)["status"], "stale")
+        self.assertEqual(failed["ledger"]["repos"][NATIVE_REPO], ledger["repos"][NATIVE_REPO])
+
+        migrated = run(at_moment=at("2026-11-03"), previous=failed["payload"],
+                       ledger=failed["ledger"])
+        native = row_of(migrated, NATIVE_REPO)
+        self.assertEqual(native["status"], "ok")
+        self.assertEqual(native["measured"]["entries"], 3)
+        self.assertEqual(native["self_reported"]["in_docs"], 4)
+        self.assertEqual(native["self_reported"]["repos_total"], 89)
+        diff = native["diff"]
+        self.assertTrue(diff["baseline"])
+        self.assertTrue(diff["source_changed"])
+        self.assertEqual((diff["added"], diff["removed"], diff["held"]), (0, 0, 3))
+        self.assertNotIn(NATIVE_REPO, {row["id"] for name in ("grown", "shrunk")
+                                      for row in migrated["payload"]["changes"][name]})
+        for repo, entry in ledger["repos"].items():
+            if repo != NATIVE_REPO:
+                self.assertEqual(migrated["ledger"]["repos"][repo]["ids"], entry["ids"])
+
+        unchanged = run(at_moment=at("2026-11-04"), previous=migrated["payload"],
+                        ledger=migrated["ledger"])
+        diff = row_of(unchanged, NATIVE_REPO)["diff"]
+        self.assertFalse(diff["baseline"])
+        self.assertEqual((diff["added"], diff["removed"], diff["held"]), (0, 0, 3))
+
+        directory = self.mutated()
+        path = directory / NATIVE_REPO / "data/papers.json"
+        papers = json.loads(path.read_text(encoding="utf-8"))
+        del papers["papers"]["2610.00101"]
+        papers["papers"]["2610.00104"] = {"title": "Newly indexed paper"}
+        path.write_text(json.dumps(papers), encoding="utf-8")
+        updated = run(at_moment=at("2026-11-05"), directory=directory,
+                      previous=unchanged["payload"], ledger=unchanged["ledger"])
+        diff = row_of(updated, NATIVE_REPO)["diff"]
+        self.assertEqual((diff["added"], diff["removed"], diff["held"]), (1, 1, 2))
+
     def test_the_first_read_is_a_baseline_and_says_so(self):
         row = row_of(run(), "isLinXu/awesome-agent-world-model")
         self.assertTrue(row["diff"]["baseline"])
@@ -364,7 +413,7 @@ class TopicArchiveTest(CopyOfFixtures):
 
 class FailureIsolationTest(CopyOfFixtures):
     def test_one_unreadable_list_does_not_take_the_others_down(self):
-        directory = self.mutated("isLinXu/awesome-native-multimodal-models/README.md")
+        directory = self.mutated(f"{NATIVE_REPO}/data/papers.json")
         result = run(directory=directory)
         row = row_of(result, "isLinXu/awesome-native-multimodal-models")
         self.assertEqual(row["status"], "unavailable")
@@ -672,7 +721,7 @@ class EntrySignalTest(CopyOfFixtures):
     def test_a_table_row_without_the_link_column_is_named_as_such(self):
         # The recorded README's nav and leaderboard rows have real titles and years;
         # calling them entries would turn a table of links into a paper count.
-        measured = row_of(self.result, "isLinXu/awesome-native-multimodal-models")["measured"]
+        measured = row_of(run(sources=(LEGACY_NATIVE,)), NATIVE_REPO)["measured"]
         self.assertEqual(measured["skipped_no_link"], 10)
         self.assertEqual(measured["skipped_no_signal"], 0)
         self.assertEqual(measured["paper_table_rows_without_link"], 0,
