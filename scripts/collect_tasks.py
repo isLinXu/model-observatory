@@ -41,10 +41,12 @@ from pathlib import Path
 from typing import Any
 
 try:  # executed as a script (python scripts/collect_tasks.py)
+    from _common import read_json
     from collect import atomic_json_write, blob_sha
     from collect_templates import (MAX_BODY_CHARS, SLUG_PATTERN, _clean_value,
                                    normalise_tags, parse_frontmatter)
 except ImportError:  # imported as a module (from scripts.collect_tasks import ...)
+    from scripts._common import read_json
     from scripts.collect import atomic_json_write, blob_sha
     from scripts.collect_templates import (MAX_BODY_CHARS, SLUG_PATTERN, _clean_value,
                                           normalise_tags, parse_frontmatter)
@@ -118,13 +120,6 @@ def add_note(bucket: list[str], message: str, limit: int = WARNING_LIMIT) -> Non
         return
     if message not in bucket:
         bucket.append(message)
-
-
-def read_json(path: Path) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 def list_or_text(raw: Any) -> list[str]:

@@ -25,8 +25,10 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:  # executed as a script (python scripts/collect_conferences.py)
+    from _common import close_quietly, timestamp, utc
     from collect import atomic_json_write
 except ImportError:  # imported as a module (from scripts.collect_conferences import ...)
+    from scripts._common import close_quietly, timestamp, utc
     from scripts.collect import atomic_json_write
 
 SCHEMA_VERSION = 1
@@ -92,16 +94,6 @@ def safe_error(error: Exception) -> str:
     if isinstance(error, urllib.error.URLError):
         return ERROR_MESSAGES["network"]
     return "Conference collection failed."
-
-
-def utc(at: dt.datetime) -> dt.datetime:
-    if at.tzinfo is None or at.utcoffset() is None:
-        raise ValueError("Capture time must be timezone-aware")
-    return at.astimezone(dt.timezone.utc)
-
-
-def timestamp(at: dt.datetime) -> str:
-    return utc(at).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def parse_timezone(name: str | None) -> dt.tzinfo | None:
@@ -523,14 +515,7 @@ def fetch_once(opener: Any, source_url: str, deadline: float) -> tuple[Any, str 
     try:
         response = opener.open(request, timeout=min(REQUEST_TIMEOUT, _remaining(deadline)))
     except urllib.error.HTTPError as error:
-        try:
-            error.close()
-        except Exception:
-            # An HTTPError with no body attached cannot always be closed (3.9
-            # raises out of its own tempfile teardown). Letting that escape here
-            # would replace the status code with an unrelated exception, and the
-            # reader would be told "collection failed" instead of "HTTP 500".
-            pass
+        close_quietly(error)
         raise
     with response:
         if getattr(response, "status", 200) != 200:

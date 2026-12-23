@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from _common import close_quietly, timestamp, utc
     from collect import atomic_json_write
 except ImportError:
+    from scripts._common import close_quietly, timestamp, utc
     from scripts.collect import atomic_json_write
 
 SCHEMA_VERSION = 1
@@ -140,13 +142,7 @@ def http_get_json(opener: Any, url: str, deadline: float) -> Any:
     try:
         response = opener.open(request, timeout=remaining())
     except urllib.error.HTTPError as error:
-        try:
-            error.close()  # Do not read or retain an error response body.
-        except Exception:
-            # Cleanup must never replace the status code: a close() that raises
-            # would surface as an unrelated error and the published reason would
-            # lose "HTTP 403".
-            pass
+        close_quietly(error)  # Do not read or retain an error response body.
         raise
     with response:
         if response.status != 200:
@@ -216,16 +212,6 @@ def fetch_models(author: str, *, opener=None, deadline: float | None = None,
                 raise ModelScopeError("count")
             return sorted(models.values(), key=lambda item: item["id"])
     raise ModelScopeError("cap")
-
-
-def utc(at: dt.datetime) -> dt.datetime:
-    if at.tzinfo is None or at.utcoffset() is None:
-        raise ValueError("Capture time must be timezone-aware")
-    return at.astimezone(dt.timezone.utc)
-
-
-def timestamp(at: dt.datetime) -> str:
-    return utc(at).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def unavailable_profile(error: str | None = None) -> dict:

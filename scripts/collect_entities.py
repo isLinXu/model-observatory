@@ -38,10 +38,12 @@ from pathlib import Path
 from typing import Any
 
 try:  # executed as a script (python scripts/collect_entities.py)
+    from _common import read_json
     from collect import atomic_json_write, blob_sha, entity_url
     from collect_templates import (MAX_BODY_CHARS, SLUG_PATTERN, _clean_value,
                                    normalise_tags, parse_frontmatter)
 except ImportError:  # imported as a module (from scripts.collect_entities import ...)
+    from scripts._common import read_json
     from scripts.collect import atomic_json_write, blob_sha, entity_url
     from scripts.collect_templates import (MAX_BODY_CHARS, SLUG_PATTERN, _clean_value,
                                           normalise_tags, parse_frontmatter)
@@ -140,13 +142,6 @@ def scholar_alias(title: Any) -> str:
 # ---------------------------------------------------------------------------
 # Sources: what the other collectors published in this run
 # ---------------------------------------------------------------------------
-
-def read_json(path: Path) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
 
 def _pairs(items: Any, id_key: str, template: str | None = None) -> dict[str, str | None]:
     """Collect ``id -> url`` from a snapshot list, keeping None for a real id
