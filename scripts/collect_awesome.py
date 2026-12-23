@@ -5,9 +5,10 @@ Six hand- or bot-maintained lists are read every day. They are deliberately not
 merged into one parser, because they are not the same object:
 
 * ``markdown-table``  a Markdown table whose header differs per section
-  (awesome-agent-world-model, awesome-native-multimodal-models, BradyFU)
+  (awesome-agent-world-model, BradyFU)
 * ``machine-json``    the list publishes its own JSON index
-  (awesome-visual-reasoning: ``data/papers.json`` + ``data/stats.json``)
+  (awesome-visual-reasoning, awesome-native-multimodal-models:
+  ``data/papers.json`` + ``data/stats.json``)
 * ``topic-archives``  one index page per topic; each month becomes a new file
   and nothing is deleted (paper-list)
 * ``report``          a one-off research report, not a living list
@@ -183,10 +184,9 @@ SOURCES: tuple[dict[str, Any], ...] = (
     },
     {
         "id": "isLinXu/awesome-native-multimodal-models",
-        "kind": "markdown-table",
-        "paths": ("README.md",),
-        "cadence_path": "README.md",
-        "badge_path": "README.md",
+        "kind": "machine-json",
+        "paths": ("data/stats.json", "data/papers.json"),
+        "cadence_path": "data/papers.json",
     },
     {
         "id": "isLinXu/awesome-visual-reasoning",
@@ -786,8 +786,35 @@ def read_markdown(fetcher: Fetcher, source: dict, warnings: list[str]) -> dict:
             "self_reported": self_reported_badges(fetcher, source, warnings)}
 
 
+MACHINE_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def machine_code_url(item: dict, repo: str) -> str | None:
+    """Resolve an optional code link from a machine-json paper record."""
+    direct = safe_url(item.get("code_url"))
+    if direct and not self_link(direct, repo):
+        return direct
+    raw = item.get("github_repo")
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if MACHINE_REPO_RE.match(text):
+        owner, name = text.split("/", 1)
+        if owner in (".", "..") or name in (".", ".."):
+            return None
+        candidate = f"https://github.com/{text}"
+        return None if self_link(candidate, repo) else candidate
+    found = github_repo(text)
+    if found:
+        candidate = f"https://github.com/{found}"
+        return None if self_link(candidate, repo) else candidate
+    return None
+
+
 def read_machine_json(fetcher: Fetcher, source: dict, warnings: list[str]) -> dict:
-    """awesome-visual-reasoning publishes its own index; read that, not the README."""
+    """Read a machine-readable JSON paper index (data/papers.json + stats.json)."""
     repo = source["id"]
     stats_text = fetcher.text(repo, "data/stats.json")
     papers_text = fetcher.text(repo, "data/papers.json")
@@ -815,7 +842,7 @@ def read_machine_json(fetcher: Fetcher, source: dict, warnings: list[str]) -> di
             "title": title,
             "url": safe_url(item.get("url")) or f"https://arxiv.org/abs/{arxiv_id}",
             "arxiv_id": str(arxiv_id),
-            "code_url": None,
+            "code_url": machine_code_url(item, repo),
             "published": published,
             "precision": "day" if published else None,
             "venue": None,
@@ -1182,8 +1209,14 @@ def build_repo_row(source: dict, fetcher: Fetcher, previous: dict, ledger: dict,
         # change, not an emptied list. Publishing 0 here would turn tomorrow's diff
         # into "the whole list disappeared", so the last good row is kept instead and
         # the ledger is left untouched.
+        files_meta = (data.get("measured") or {}).get("files") or []
+        detail = ""
+        if files_meta:
+            total_bytes = sum(int(item.get("bytes") or 0) for item in files_meta if isinstance(item, dict))
+            total_lines = sum(int(item.get("lines") or 0) for item in files_meta if isinstance(item, dict))
+            detail = f"（{total_bytes} 字节 / {total_lines} 行）"
         return degraded(AwesomeError("format"),
-                        "文件读到了但一行条目都没认出，按清单格式变化处理")
+                        f"文件读到了{detail}但一行条目都没认出，按清单格式变化处理")
 
     entries = data["entries"]
     add_recency(data["measured"], entries, at)

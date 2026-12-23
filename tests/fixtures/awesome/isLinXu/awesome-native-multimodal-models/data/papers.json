@@ -1,0 +1,77 @@
+{
+  "updated": "2026-03-06T07:04:14Z",
+  "papers": {
+    "1312.6114": {
+      "title": "Auto-Encoding Variational Bayes",
+      "published": "2013-12-20",
+      "url": "https://arxiv.org/abs/1312.6114",
+      "categories": ["tokenizers"],
+      "score": 4.0,
+      "primary_category": "stat.ML",
+      "first_seen": "2026-01-01"
+    },
+    "1711.00937": {
+      "title": "Neural Discrete Representation Learning",
+      "published": "2017-11-02",
+      "url": "https://arxiv.org/abs/1711.00937",
+      "categories": ["tokenizers"],
+      "score": 5.0,
+      "primary_category": "cs.LG",
+      "first_seen": "2026-01-01"
+    },
+    "2103.00020": {
+      "title": "CLIP",
+      "published": "2021-02-26",
+      "url": "https://arxiv.org/abs/2103.00020",
+      "categories": ["pretraining"],
+      "score": 6.0,
+      "primary_category": "cs.CV",
+      "first_seen": "2026-01-01"
+    },
+    "2304.06939": {
+      "title": "MMC4",
+      "published": "2023-04-14",
+      "url": "https://arxiv.org/abs/2304.06939",
+      "categories": ["pretraining"],
+      "score": 4.0,
+      "primary_category": "cs.CV",
+      "first_seen": "2026-01-01"
+    },
+    "2405.09818": {
+      "title": "Chameleon: Mixed-Modal Early-Fusion Foundation Models",
+      "published": "2024-05-16",
+      "url": "https://arxiv.org/abs/2405.09818",
+      "categories": ["unified-ug"],
+      "score": 8.0,
+      "primary_category": "cs.CL",
+      "first_seen": "2026-01-01"
+    },
+    "2409.18869": {
+      "title": "Emu3: Next-Token Prediction is All You Need",
+      "published": "2024-09-27",
+      "url": "https://arxiv.org/abs/2409.18869",
+      "categories": ["unified-ug"],
+      "score": 7.5,
+      "primary_category": "cs.CV",
+      "first_seen": "2026-01-01"
+    },
+    "2501.17811": {
+      "title": "Janus-Pro: Unified Multimodal Understanding and Generation",
+      "published": "2025-01-29",
+      "url": "https://arxiv.org/abs/2501.17811",
+      "categories": ["unified-ug"],
+      "score": 7.0,
+      "primary_category": "cs.CV",
+      "first_seen": "2026-01-01"
+    },
+    "2505.14683": {
+      "title": "BAGEL: Emerging Properties in Unified Multimodal Pretraining",
+      "published": "2025-05-20",
+      "url": "https://arxiv.org/abs/2505.14683",
+      "categories": ["unified-ug"],
+      "score": 7.5,
+      "primary_category": "cs.CV",
+      "first_seen": "2026-01-01"
+    }
+  }
+}

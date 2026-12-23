@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-11-02T08:00:00Z",
+  "papers_total": 8,
+  "papers_in_docs": 8,
+  "papers_new_7d": 1,
+  "papers_last_30d": 2,
+  "repos_total": 12,
+  "repos_stars_total": 1000,
+  "categories": {
+    "tokenizers": {
+      "name": "Image & Video Tokenizers",
+      "papers": 2,
+      "papers_last_30d": 0,
+      "papers_new_7d": 0,
+      "rows_in_doc": 2
+    },
+    "unified-ug": {
+      "name": "Unified Understanding + Generation",
+      "papers": 4,
+      "papers_last_30d": 2,
+      "papers_new_7d": 1,
+      "rows_in_doc": 4
+    },
+    "pretraining": {
+      "name": "Pretraining Foundations",
+      "papers": 2,
+      "papers_last_30d": 0,
+      "papers_new_7d": 0,
+      "rows_in_doc": 2
+    }
+  }
+}

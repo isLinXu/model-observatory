@@ -116,14 +116,14 @@ class KindTest(CopyOfFixtures):
         self.assertEqual(entry["published"], "2025")
 
     def test_a_link_back_into_the_list_itself_is_not_an_entry(self):
-        # The README's own "Interactive Visualizations" table links to that
+        # The recorded README's own "Interactive Visualizations" table links to that
         # repository's Pages site: navigation, not papers.
-        row = row_of(self.result, "isLinXu/awesome-native-multimodal-models")
-        self.assertEqual(row["measured"]["entries"], 8)
-        self.assertNotIn("taxonomy.html", titles(self.result,
-                                                 "isLinXu/awesome-native-multimodal-models"))
-        self.assertNotIn("timeline.html", titles(self.result,
-                                                 "isLinXu/awesome-native-multimodal-models"))
+        text = (FIXTURES / "isLinXu/awesome-native-multimodal-models/README.md").read_text(encoding="utf-8")
+        parsed = ca.extract_entries(text, "isLinXu/awesome-native-multimodal-models", True)
+        self.assertEqual(len(parsed["entries"]), 8)
+        found_titles = [entry["title"] for entry in parsed["entries"]]
+        self.assertNotIn("taxonomy.html", found_titles)
+        self.assertNotIn("timeline.html", found_titles)
 
     def test_a_report_row_without_a_link_is_still_a_paper_when_it_has_a_venue(self):
         row = row_of(self.result, "isLinXu/idea-research-list")
@@ -364,7 +364,7 @@ class TopicArchiveTest(CopyOfFixtures):
 
 class FailureIsolationTest(CopyOfFixtures):
     def test_one_unreadable_list_does_not_take_the_others_down(self):
-        directory = self.mutated("isLinXu/awesome-native-multimodal-models/README.md")
+        directory = self.mutated("isLinXu/awesome-native-multimodal-models/data/papers.json")
         result = run(directory=directory)
         row = row_of(result, "isLinXu/awesome-native-multimodal-models")
         self.assertEqual(row["status"], "unavailable")
@@ -672,10 +672,11 @@ class EntrySignalTest(CopyOfFixtures):
     def test_a_table_row_without_the_link_column_is_named_as_such(self):
         # The recorded README's nav and leaderboard rows have real titles and years;
         # calling them entries would turn a table of links into a paper count.
-        measured = row_of(self.result, "isLinXu/awesome-native-multimodal-models")["measured"]
-        self.assertEqual(measured["skipped_no_link"], 10)
-        self.assertEqual(measured["skipped_no_signal"], 0)
-        self.assertEqual(measured["paper_table_rows_without_link"], 0,
+        text = (FIXTURES / "isLinXu/awesome-native-multimodal-models/README.md").read_text(encoding="utf-8")
+        parsed = ca.extract_entries(text, "isLinXu/awesome-native-multimodal-models", True)
+        self.assertEqual(parsed["skips"]["no_link"], 10)
+        self.assertEqual(parsed["skips"].get("no_signal", 0), 0)
+        self.assertEqual(parsed["blank_link_rows"], 0,
                          'that recording leaves out tables, not papers: nothing to call 下限')
 
     def test_a_row_in_a_paper_table_that_wrote_no_link_is_counted_apart(self):
@@ -1041,6 +1042,22 @@ class PublishTest(CopyOfFixtures):
         with patch("builtins.print"):
             code = ca.main(["--only", "nobody/nothing", "--data-dir", root])
         self.assertEqual(code, 2)
+
+
+class MachineCodeUrlTest(unittest.TestCase):
+    def test_extracts_valid_code_links_and_rejects_self_or_invalid_values(self):
+        repo = "isLinXu/awesome-native-multimodal-models"
+        self.assertEqual(ca.machine_code_url({"github_repo": "openai/CLIP"}, repo),
+                         "https://github.com/openai/CLIP")
+        self.assertEqual(ca.machine_code_url({"github_repo": "https://github.com/google/jax"}, repo),
+                         "https://github.com/google/jax")
+        self.assertEqual(ca.machine_code_url({"code_url": "https://huggingface.co/foo/bar"}, repo),
+                         "https://huggingface.co/foo/bar")
+        self.assertIsNone(ca.machine_code_url({"github_repo": ""}, repo))
+        self.assertIsNone(ca.machine_code_url({"github_repo": repo}, repo))
+        self.assertIsNone(ca.machine_code_url({"github_repo": "../escape"}, repo))
+        self.assertIsNone(ca.machine_code_url({"code_url": "javascript:alert(1)"}, repo))
+        self.assertIsNone(ca.machine_code_url({"code_url": f"https://github.com/{repo}"}, repo))
 
 
 if __name__ == "__main__":
