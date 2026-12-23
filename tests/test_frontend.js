@@ -5393,6 +5393,37 @@ test('the daily history file has a reader, and it says when there is too little 
   assert.match(view.element('awesomeTrendLabel').textContent, /当天真正读到的清单数/);
 });
 
+test('Native source migration preserves coverage but never reports cross-basis growth', async () => {
+  const repo = 'isLinXu/awesome-native-multimodal-models';
+  const snapshot = awesomeSnapshotFixture([awesomeRowFixture(repo, {
+    diff: { baseline: true, added: null, removed: null, held: 2385,
+      basis_change: { id: repo, from: 'markdown-table', to: 'machine-json',
+        captured_at: '2026-12-23T09:17:44Z' } }
+  })]);
+  const day = (date, measured) => ({ date, captured_at: date + 'T12:00:00Z',
+    repos: 6, tracked: 6, entries_measured: measured, entries_upstream: 515,
+    added: 0, removed: 0, stalled: 0 });
+  const view = loadBoardView({ awesome: snapshot, history: {
+    schema_version: 1, source: { id: 'awesome' },
+    snapshots: [day('2026-12-22', 6043), day('2026-12-23', 8547), day('2026-12-24', 8550)],
+    basis_changes: [{ id: repo, from: 'markdown-table', to: 'machine-json',
+      captured_at: '2026-12-23T09:17:44Z' }]
+  } });
+  await startAwesomeApp(view);
+  await view.data.loadAwesome();
+  const trend = view.data.awesomeTrend();
+  assert.equal(trend.netChange, null);
+  assert.deepEqual(plain(trend.measured.map(point => point.value)), [6043, 8547, 8550]);
+  assert.equal(trend.basisChanges.length, 1);
+  assert.equal(trend.comparableNetChange, 3);
+  view.render.renderAwesome();
+  assert.match(view.element('awesomeTrendNote').textContent, /跨口径不计算净变化/);
+  assert.doesNotMatch(view.element('awesomeTrendNote').textContent, /自 2026-12-22 起实测条目净变化/);
+  assert.match(view.element('awesomeTrendNote').textContent, /换源后.*净变化 \+3/);
+  view.data.state.awesomeHistory = view.data.state.awesomeHistory.slice(1);
+  assert.equal(view.data.awesomeTrend().netChange, 3);
+});
+
 test('a history file the board cannot read costs the trend and nothing else', async () => {
   const view = loadBoardView({ awesome: awesomeSnapshotFixture([awesomeRowFixture('isLinXu/own')]),
     history: null });

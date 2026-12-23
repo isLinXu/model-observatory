@@ -89,6 +89,7 @@ except ImportError:  # imported as a module (from scripts.collect_awesome import
 
 SCHEMA_VERSION = 1
 SOURCE_ID = "awesome"
+NATIVE_MULTIMODAL_ID = "isLinXu/awesome-native-multimodal-models"
 USER_AGENT = "Model-Observatory/1.0 (+https://islinxu.github.io/model-observatory/)"
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY_RETENTION_DAYS = 1100
@@ -1074,6 +1075,38 @@ def ledger_capped(entry: Any) -> bool:
     return bool(entry.get("capped")) if isinstance(entry, dict) else False
 
 
+def native_basis_change(source: dict, old: dict, entry: Any, attempt: str) -> dict | None:
+    """Never compare the Native README subset to the canonical JSON index.
+
+    Old ledgers lack a basis marker. Adopt one only when the last successful
+    row and ledger have the same capture and the row is already machine JSON.
+    An interrupted publication (mismatched captures) is not comparable.
+    """
+    if source["id"] != NATIVE_MULTIMODAL_ID or source["kind"] != "machine-json":
+        return None
+    if isinstance(entry, dict) and entry.get("comparison_basis") == "machine-json":
+        return None
+    if (isinstance(entry, dict) and not entry.get("comparison_basis")
+            and old.get("kind") == "machine-json"
+            and old.get("captured_at") and entry.get("captured_at") == old["captured_at"]):
+        return None
+    if not isinstance(ledger_ids(entry), list) and old.get("kind") != "markdown-table":
+        return None  # genuinely first read, not a change of basis
+    previous_kind = old.get("kind")
+    if isinstance(entry, dict) and entry.get("comparison_basis"):
+        previous_kind = entry["comparison_basis"]
+    return {"id": source["id"],
+            "from": previous_kind if previous_kind != "machine-json" and previous_kind else "unknown",
+            "to": "machine-json", "captured_at": attempt}
+
+
+def basis_diff(ids: list[str], change: dict) -> dict:
+    return {"baseline": True, "added": None, "removed": None, "held": len(ids),
+            "truncated": False, "added_ids": [], "removed_ids": [],
+            "basis_change": change,
+            "note": "采集口径切换：旧 README／未知台账与机器 JSON 不可比，本次仅建立新基线。"}
+
+
 def diff_ids(previous: Any, current: list[str], capped: bool = False) -> dict:
     """Added / removed against the last run; the first run is a baseline, not a spike."""
     ids = sorted(set(current))
@@ -1228,7 +1261,13 @@ def build_repo_row(source: dict, fetcher: Fetcher, previous: dict, ledger: dict,
                    "stalled": None, "commits_seen": 0}
     ids = topic_ids(data.get("topics") or []) if source["kind"] == "topic-archives" \
         else sorted({str(row["id"]) for row in entries})
-    outcome = diff_ids(ledger_ids(ledger.get(repo)), ids, ledger_capped(ledger.get(repo)))
+    entry = ledger.get(repo)
+    basis_change = native_basis_change(source, old, entry, attempt)
+    if basis_change:
+        outcome = basis_diff(ids, basis_change)
+        add_note(warnings, f"{repo}：采集口径切换，本次增删与旧计数不可比。")
+    else:
+        outcome = diff_ids(ledger_ids(entry), ids, ledger_capped(entry))
     capped = ids[:LEDGER_ID_LIMIT]
     if len(ids) > LEDGER_ID_LIMIT:
         outcome["truncated"] = True
@@ -1238,7 +1277,7 @@ def build_repo_row(source: dict, fetcher: Fetcher, previous: dict, ledger: dict,
         outcome = {"baseline": True, "added": None, "removed": None, "held": len(ids),
                    "truncated": outcome.get("truncated", False),
                    "note": "一次性调研报告，没有更新流：只登记基线，不声称新增或移出。"}
-    elif outcome["baseline"]:
+    elif outcome["baseline"] and not basis_change:
         outcome["note"] = "首次读到这份清单：本次只建立基线，明日起的新增与移出才是可信的变化量。"
         add_note(warnings, f"{repo}：首次建立条目基线，本次不报新增。")
     if source.get("rolling_window") and outcome.get("removed"):
@@ -1321,6 +1360,8 @@ def collect(at: dt.datetime, *, sources: tuple[dict, ...] = SOURCES,
             # cannot tell apart from a whole list would read as fake new arrivals.
             new_ledger[row["id"]] = {"captured_at": row["captured_at"], "ids": ids,
                                      "capped": bool((row.get("diff") or {}).get("truncated"))}
+            if row["id"] == NATIVE_MULTIMODAL_ID:
+                new_ledger[row["id"]]["comparison_basis"] = row["kind"]
         elif old_ledger.get(row["id"]) is not None:
             new_ledger[row["id"]] = old_ledger[row["id"]]
         fetched[row["id"]] = row
@@ -1424,9 +1465,10 @@ def compare_rows(previous: list[dict], rows: list[dict]) -> dict:
             changes["added"].append(row["id"])
             continue
         delta = _num(row, "entries") - _num(old, "entries")
-        if delta > 0:
+        comparable = not (row.get("diff") or {}).get("basis_change")
+        if comparable and delta > 0:
             changes["grown"].append({"id": row["id"], "delta": delta})
-        elif delta < 0:
+        elif comparable and delta < 0:
             changes["shrunk"].append({"id": row["id"], "delta": delta})
         if row.get("status") != old.get("status"):
             changes["status"].append({"id": row["id"], "from": old.get("status"),
@@ -1442,7 +1484,8 @@ def previous_rows(payload: Any) -> list[dict]:
     return [row for row in (repos or []) if isinstance(row, dict)]
 
 
-def history_snapshot(history: dict, summary: dict, at: dt.datetime) -> dict:
+def history_snapshot(history: dict, summary: dict, at: dt.datetime, *,
+                     basis_changes: list[dict] | None = None) -> dict:
     snapshots = [row for row in (history.get("snapshots") or []) if isinstance(row, dict)]
     day = utc(at).date().isoformat()
     snapshots = [row for row in snapshots if row.get("date") != day]
@@ -1457,10 +1500,24 @@ def history_snapshot(history: dict, summary: dict, at: dt.datetime) -> dict:
                       "tracked": summary["repos"]})
     snapshots.sort(key=lambda row: str(row.get("date") or ""))
     cutoff = (utc(at).date() - dt.timedelta(days=HISTORY_RETENTION_DAYS)).isoformat()
-    return {"schema_version": SCHEMA_VERSION, "source": {"id": SOURCE_ID},
-            "updated_at": timestamp(at),
-            "retention": {"daily_days": DAILY_HISTORY_DAYS, "monthly_points": MONTHLY_HISTORY_LIMIT},
-            "snapshots": thin_snapshots(snapshots, utc(at).date(), cutoff=cutoff)}
+    result = {"schema_version": SCHEMA_VERSION, "source": {"id": SOURCE_ID},
+              "updated_at": timestamp(at),
+              "retention": {"daily_days": DAILY_HISTORY_DAYS, "monthly_points": MONTHLY_HISTORY_LIMIT},
+              "snapshots": thin_snapshots(snapshots, utc(at).date(), cutoff=cutoff)}
+    # A later same-day capture replaces the daily point, not the basis boundary.
+    # Keep the transition separately so thinning monthly points cannot erase it.
+    events = {}
+    previous_events = history.get("basis_changes")
+    previous_events = previous_events if isinstance(previous_events, list) else []
+    for event in previous_events + (basis_changes or []):
+        if not isinstance(event, dict) or event.get("id") != NATIVE_MULTIMODAL_ID:
+            continue
+        capture = event.get("captured_at")
+        if isinstance(capture, str) and cutoff <= capture[:10] <= day:
+            events[(event["id"], capture)] = event
+    if events:
+        result["basis_changes"] = [events[key] for key in sorted(events)]
+    return result
 
 
 def thin_snapshots(snapshots: list[dict], today: dt.date, *, cutoff: str) -> list[dict]:
@@ -1521,9 +1578,11 @@ def publish(data_dir: Path, at: dt.datetime, *, sources: tuple[dict, ...] = SOUR
     atomic_json_write(path, payload)
     if status in ("ok", "partial"):
         atomic_json_write(ledger_path, outcome["ledger"])
+        basis_changes = [row["diff"]["basis_change"] for row in payload["repos"]
+                         if row.get("status") == "ok" and (row.get("diff") or {}).get("basis_change")]
         atomic_json_write(data_dir / "awesome_history.json",
                           history_snapshot(load(data_dir / "awesome_history.json"),
-                                           payload["summary"], at))
+                                           payload["summary"], at, basis_changes=basis_changes))
     return status if status != "stale" else "stale"
 
 

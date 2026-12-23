@@ -115,6 +115,7 @@ MO.data = (() => {
     awesomeHistory: null,
     awesomeHistoryError: null,
     awesomeHistoryRetention: null,
+    awesomeBasisChanges: [],
     awesomeTrendMetric: 'measured',
     awesomeFocus: null,
     awesomeSnapshotCheckedAt: null,
@@ -1699,8 +1700,14 @@ MO.data = (() => {
         }))
         .sort((a, b) => a.date.localeCompare(b.date));
       state.awesomeHistoryRetention = payload.retention || null;
+      state.awesomeBasisChanges = (Array.isArray(payload.basis_changes) ? payload.basis_changes : [])
+        .filter(event => event?.id === 'isLinXu/awesome-native-multimodal-models' &&
+          typeof event.captured_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(event.captured_at))
+        .map(event => ({ id: event.id, date: event.captured_at.slice(0, 10),
+          from: event.from, to: event.to }));
     } catch (error) {
       state.awesomeHistory = null;
+      state.awesomeBasisChanges = [];
       state.awesomeHistoryError = error.name === 'TimeoutError'
         ? '读取清单跟踪历史超时' : error.message;
       console.warn('清单跟踪历史读取失败：', error);
@@ -1717,6 +1724,10 @@ MO.data = (() => {
       .filter(row => Number.isFinite(row[key]))
       .map(row => ({ date: row.date, value: row[key] }));
     const measured = series('entriesMeasured');
+    const basisChanges = measured.length >= 2 ? (state.awesomeBasisChanges || [])
+      .filter(event => event.date > measured[0].date && event.date <= measured.at(-1).date) : [];
+    const lastBoundary = basisChanges.map(event => event.date).sort().at(-1);
+    const comparablePoints = lastBoundary ? measured.filter(point => point.date >= lastBoundary) : measured;
     const points = snapshots.filter(row => Number.isFinite(row.entriesMeasured) &&
       Number.isFinite(row.entriesUpstream));
     // When the third point can land. This is a schedule, not a measurement: it
@@ -1738,7 +1749,12 @@ MO.data = (() => {
       partialDays: snapshots.filter(row => row.partial).length,
       first: measured.length ? measured[0] : null,
       last: measured.length ? measured.at(-1) : null,
-      netChange: measured.length >= 2 ? measured.at(-1).value - measured[0].value : null,
+      basisChanges,
+      comparableFirst: comparablePoints[0] || null,
+      comparableNetChange: comparablePoints.length >= 2
+        ? comparablePoints.at(-1).value - comparablePoints[0].value : null,
+      netChange: measured.length >= 2 && !basisChanges.length
+        ? measured.at(-1).value - measured[0].value : null,
       // Summing the daily `added` would double-count a carried day as zero and a
       // re-read as new growth; the series only says what the two ends differ by.
       addedDays: points.filter(row => row.added > 0).length
@@ -1843,6 +1859,7 @@ MO.data = (() => {
         },
         diff: {
           baseline: awesomeFlag(diff.baseline),
+          basisChange: Boolean(diff.basis_change),
           added: awesomeCount(diff.added),
           removed: awesomeCount(diff.removed),
           held: awesomeCount(diff.held),
@@ -1941,7 +1958,8 @@ MO.data = (() => {
     else if (repo.status === 'stale') notes.push('本次没读到，沿用上次快照');
     else if (repo.status === 'unavailable') notes.push('本次没读到，且没有可沿用的历史');
     if (repo.cadence.stalled) notes.push(`清单文件已 ${repo.cadence.staleDays} 天没动过`);
-    if (repo.diff.baseline) notes.push('首次基线，新增与移出明天起才可信');
+    if (repo.diff.baseline) notes.push(repo.diff.basisChange
+      ? '采集口径切换：本次增删不可比' : '首次基线，新增与移出明天起才可信');
     if (repo.diff.truncated) {
       notes.push(repo.diff.added === null
         ? '上次台账被 id 上限截断，新增与移出无法比较：本次不报数'
