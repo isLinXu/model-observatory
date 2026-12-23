@@ -330,6 +330,122 @@ class LedgerTest(CopyOfFixtures):
         self.assertIn("下限", " ".join(first["payload"]["warnings"]))
 
 
+class NativeComparisonBasisTest(CopyOfFixtures):
+    repo = ca.NATIVE_MULTIMODAL_ID
+
+    def legacy(self):
+        sources = tuple({**source, "kind": "markdown-table", "paths": ("README.md",),
+                         "cadence_path": "README.md"} if source["id"] == self.repo else source
+                        for source in ca.SOURCES)
+        first = run(sources=sources)
+        # Simulate the pre-marker collector that actually wrote the old ledger.
+        first["ledger"]["repos"][self.repo].pop("comparison_basis", None)
+        self.assertEqual(row_of(first, self.repo)["status"], "ok")
+        return first
+
+    def test_native_switch_only_resets_its_incompatible_ledger(self):
+        first = self.legacy()
+        directory = self.mutated()
+        # A genuine change in another source must still be reported.
+        other = "isLinXu/awesome-visual-reasoning"
+        path = directory / other / "data/papers.json"
+        data = json.loads(path.read_text())
+        data["papers"]["2611.12345"] = {"title": "New reasoning paper", "published": "2026-11-02",
+                                         "url": "https://arxiv.org/abs/2611.12345"}
+        path.write_text(json.dumps(data))
+        result = run(at(hour=13), directory=directory, previous=first["payload"], ledger=first["ledger"])
+        row = row_of(result, self.repo)
+        self.assertEqual(row["kind"], "machine-json")
+        self.assertTrue(row["diff"]["baseline"])
+        self.assertIsNone(row["diff"]["added"])
+        self.assertIsNone(row["diff"]["removed"])
+        self.assertEqual(row["diff"]["basis_change"]["from"], "markdown-table")
+        self.assertFalse(any(item["is_new"] for item in row["sample"]))
+        self.assertEqual(result["ledger"]["repos"][self.repo]["comparison_basis"], "machine-json")
+        self.assertEqual(row_of(result, other)["diff"]["added"], 1)
+        self.assertEqual(result["payload"]["summary"]["added"], 1)
+        for key in ("grown", "shrunk"):
+            self.assertNotIn(self.repo, [item["id"] for item in result["payload"]["changes"][key]])
+        repeat = run(at(hour=14), directory=directory, previous=result["payload"], ledger=result["ledger"])
+        self.assertEqual(row_of(repeat, self.repo)["diff"]["added"], 0)
+        self.assertFalse(row_of(repeat, self.repo)["diff"]["baseline"])
+
+    def test_failed_switch_preserves_old_ledger_until_success(self):
+        first = self.legacy()
+        missing = self.mutated(self.repo + "/data/papers.json")
+        failed = run(at(hour=13), directory=missing, previous=first["payload"], ledger=first["ledger"])
+        self.assertEqual(row_of(failed, self.repo)["kind"], "markdown-table")
+        self.assertEqual(row_of(failed, self.repo)["status"], "stale")
+        self.assertEqual(failed["ledger"]["repos"][self.repo], first["ledger"]["repos"][self.repo])
+        retry = run(at(hour=14), previous=failed["payload"], ledger=failed["ledger"])
+        self.assertIsNone(row_of(retry, self.repo)["diff"]["added"])
+        self.assertEqual(row_of(retry, self.repo)["diff"]["basis_change"]["from"], "markdown-table")
+
+    def test_already_migrated_unmarked_ledger_keeps_real_delta(self):
+        first = run()
+        entry = first["ledger"]["repos"][self.repo]
+        entry.pop("comparison_basis")
+        directory = self.mutated()
+        path = directory / self.repo / "data/papers.json"
+        data = json.loads(path.read_text())
+        data["papers"].pop(next(iter(data["papers"])))
+        data["papers"]["2611.12345"] = {"title": "New native paper", "published": "2026-11-02",
+                                        "url": "https://arxiv.org/abs/2611.12345"}
+        path.write_text(json.dumps(data))
+        result = run(at(hour=13), directory=directory, previous=first["payload"], ledger=first["ledger"])
+        diff = row_of(result, self.repo)["diff"]
+        self.assertFalse(diff["baseline"])
+        self.assertEqual((diff["added"], diff["removed"]), (1, 1))
+        self.assertEqual(result["ledger"]["repos"][self.repo]["comparison_basis"], "machine-json")
+
+    def test_mismatched_unmarked_capture_is_not_assumed_comparable(self):
+        first = run()
+        entry = first["ledger"]["repos"][self.repo]
+        entry.pop("comparison_basis")
+        entry["captured_at"] = "2026-11-01T00:00:00Z"
+        result = run(at(hour=13), previous=first["payload"], ledger=first["ledger"])
+        diff = row_of(result, self.repo)["diff"]
+        self.assertTrue(diff["baseline"])
+        self.assertIsNone(diff["added"])
+        self.assertEqual(diff["basis_change"]["from"], "unknown")
+
+    def test_publish_keeps_boundary_and_a_real_same_day_delta(self):
+        first = self.legacy()
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(root), True)
+        ca.atomic_json_write(root / "awesome.json", first["payload"])
+        ca.atomic_json_write(root / "awesome_ledger.json", first["ledger"])
+        self.assertEqual(ca.publish(root, at(hour=13), offline_dir=FIXTURES), "ok")
+        initial_history = ca.load(root / "awesome_history.json")
+        self.assertEqual(len(initial_history["basis_changes"]), 1)
+        directory = self.mutated()
+        path = directory / self.repo / "data/papers.json"
+        data = json.loads(path.read_text())
+        data["papers"]["2611.12345"] = {"title": "New native paper", "published": "2026-11-02",
+                                        "url": "https://arxiv.org/abs/2611.12345"}
+        path.write_text(json.dumps(data))
+        self.assertEqual(ca.publish(root, at(hour=14), offline_dir=directory), "ok")
+        history = ca.load(root / "awesome_history.json")
+        self.assertEqual(history["basis_changes"], initial_history["basis_changes"])
+        self.assertEqual(history["snapshots"][-1]["added"], 1)
+        self.assertEqual(len(history["snapshots"]), 1)
+
+    def test_history_boundary_survives_same_day_repeat_and_monthly_thinning(self):
+        first = self.legacy()
+        result = run(at(hour=13), previous=first["payload"], ledger=first["ledger"])
+        event = row_of(result, self.repo)["diff"]["basis_change"]
+        summary = result["payload"]["summary"]
+        history = ca.history_snapshot({}, summary, at(hour=13), basis_changes=[event])
+        history = ca.history_snapshot(history, summary, at(hour=14))
+        self.assertEqual(history["basis_changes"], [event])
+        self.assertEqual(len(history["snapshots"]), 1)
+        future = at() + dt.timedelta(days=200)
+        history = ca.history_snapshot(history, summary, future)
+        self.assertEqual(history["basis_changes"], [event])
+        history = ca.history_snapshot(history, summary, future, basis_changes=[event])
+        self.assertEqual(history["basis_changes"], [event])
+
+
 class TopicArchiveTest(CopyOfFixtures):
     def setUp(self):
         self.row = row_of(run(), "isLinXu/paper-list")

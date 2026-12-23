@@ -1353,7 +1353,7 @@ MO.render = (() => {
   /** A baseline is not "zero changes", and a report has no change stream at all. */
   function awesomeDeltaText(repo) {
     const diff = repo.diff;
-    if (diff.baseline) return '基线';
+    if (diff.baseline) return diff.basisChange ? '换源基线' : '基线';
     if (diff.added === null || diff.removed === null) return diff.truncated ? '不可比' : '不更新';
     return `${signed(diff.added)} / ${diff.removed ? `−${fmt(diff.removed)}` : '0'}`;
   }
@@ -1641,7 +1641,7 @@ MO.render = (() => {
         awesomeNumberCell('自报', awesomeValue(repo.selfReported?.entries),
           repo.selfReported ? `${repo.selfReported.file || '仓库自述'} · 不参与合计` : '该清单没有自报数字') +
         awesomeNumberCell('新增 / 移出', awesomeDeltaText(repo),
-          repo.diff.baseline ? '首次读到，明日起才是变化量'
+          repo.diff.baseline ? (repo.diff.basisChange ? '采集口径切换，本次增删不可比' : '首次读到，明日起才是变化量')
             : repo.diff.added === null ? (repo.diff.truncated
               ? '上次台账被 id 上限截断，本次不报增删' : '没有更新流：这类清单不报增删')
             : `保留 ${awesomeValue(repo.diff.held)} 条${repo.diff.rollingWindow ? ' · 滚动窗口' : ''}`) +
@@ -1732,7 +1732,13 @@ MO.render = (() => {
     else if (!trend.snapshots.length) lines.push('还没有逐日历史文件');
     else {
       lines.push(`${fmt(trend.snapshots.length)} 个逐日快照`);
-      if (trend.enough && Number.isFinite(trend.netChange)) {
+      if (trend.basisChanges.length) {
+        lines.push(`${trend.basisChanges.map(event => event.date).join('、')} Native Multimodal 采集口径切换` +
+          '（新 JSON 基线），曲线保留实测覆盖量，但跨口径不计算净变化');
+        if (Number.isFinite(trend.comparableNetChange)) {
+          lines.push(`换源后自 ${trend.comparableFirst.date} 起实测条目净变化 ${signed(trend.comparableNetChange)}`);
+        }
+      } else if (trend.enough && Number.isFinite(trend.netChange)) {
         lines.push(`自 ${trend.first.date} 起实测条目净变化 ${signed(trend.netChange)}` +
           `（${fmt(trend.first.value)} → ${fmt(trend.last.value)}，只比两端，不逐日累加）`);
       } else if (trend.snapshots.length) {
