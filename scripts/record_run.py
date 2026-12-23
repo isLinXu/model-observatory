@@ -77,6 +77,18 @@ STEP_LABELS = {
     "index_tasks": "任务看板索引",
 }
 
+SNAPSHOT_BOARDS = (
+    ("github.json", "github", "GitHub 看板"),
+    ("modelscope.json", "modelscope", "ModelScope"),
+    ("stars.json", "stars", "星星墙"),
+    ("conferences.json", "conferences", "顶会截止"),
+    ("awesome.json", "awesome", "论文清单跟踪"),
+    ("homc.json", "homc", "模型清单核实"),
+    ("templates.json", "templates", "模版库"),
+    ("entities.json", "entities", "实体注册表"),
+    ("tasks.json", "tasks", "任务看板"),
+)
+
 STATUSES = ("ok", "partial", "failed", "unknown")
 REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
 RUN_ID_RE = re.compile(r"^\d+$")
@@ -163,7 +175,32 @@ def summarise(steps: dict[str, dict] | None) -> dict[str, list[str]]:
     return {"failed": failed, "missing": missing}
 
 
-def record(env: dict[str, str], now: dt.datetime) -> dict[str, Any]:
+def read_degraded_boards(data_dir: Path | None) -> list[dict[str, str]]:
+    """Snapshots that exited 0 yet published a non-ok top-level ``status``.
+
+    Missing optional files or unreadable JSON are left out rather than labelled
+    healthy or degraded: absence alone cannot claim what the collector saw.
+    """
+    if data_dir is None:
+        return []
+    degraded: list[dict[str, str]] = []
+    for filename, board_id, label in SNAPSHOT_BOARDS:
+        path = data_dir / filename
+        if not path.is_file():
+            continue
+        payload = load_previous(path)
+        if not isinstance(payload, dict):
+            continue
+        raw_status = payload.get("status")
+        if not isinstance(raw_status, str):
+            continue
+        status = raw_status.strip().lower()[:24]
+        if status and status != "ok":
+            degraded.append({"id": board_id, "label": label, "status": status})
+    return degraded
+
+
+def record(env: dict[str, str], now: dt.datetime, *, data_dir: Path | None = None) -> dict[str, Any]:
     job_status = str(env.get("MO_JOB_STATUS") or "").strip().lower() or None
     steps = parse_steps(env.get("MO_STEPS_JSON"))
     summary = summarise(steps)
@@ -179,6 +216,7 @@ def record(env: dict[str, str], now: dt.datetime) -> dict[str, Any]:
         "steps_watched": len(STEP_LABELS),
         "steps_failed": summary["failed"],
         "steps_missing": summary["missing"],
+        "degraded_boards": read_degraded_boards(data_dir),
         "run_url": run_url(str(env.get("GITHUB_SERVER_URL") or "https://github.com"),
                            str(env.get("GITHUB_REPOSITORY") or ""),
                            str(env.get("GITHUB_RUN_ID") or "")),
@@ -236,7 +274,7 @@ def main(argv: list[str] | None = None, *, env: dict[str, str] | None = None,
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=dt.timezone.utc)
 
-    entry = record(context, stamp)
+    entry = record(context, stamp, data_dir=args.data_dir)
     path = args.data_dir / "runs.json"
     if args.check:
         print(json.dumps(entry, ensure_ascii=False, indent=2))

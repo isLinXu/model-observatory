@@ -2515,6 +2515,16 @@ MO.data = (() => {
           stepsWatched: Number.isFinite(row?.steps_watched) ? row.steps_watched : null,
           stepsFailed: Array.isArray(row?.steps_failed) ? row.steps_failed.map(String).slice(0, 20) : [],
           stepsMissing: Array.isArray(row?.steps_missing) ? row.steps_missing.map(String).slice(0, 20) : [],
+          degradedBoards: Array.isArray(row?.degraded_boards)
+            ? row.degraded_boards
+              .filter(item => item && typeof item === 'object' && typeof item.label === 'string' && item.label.trim())
+              .map(item => ({
+                id: typeof item.id === 'string' ? item.id.slice(0, 40) : '',
+                label: item.label.trim().slice(0, 40),
+                status: typeof item.status === 'string' ? item.status.trim().toLowerCase().slice(0, 24) : 'unknown'
+              }))
+              .slice(0, 20)
+            : [],
           runUrl: HTTP_URL_RE.test(String(row?.run_url || '')) ? row.run_url : null
         }))
       };

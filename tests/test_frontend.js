@@ -6576,6 +6576,25 @@ test('boot paints the run line from the record file, next to the boards it can r
   assert.equal(view.element('runHealth').className, 'run-health good');
 });
 
+test('degraded boards warn on the run line even when every CI step succeeded', async () => {
+  const view = loadBoardView({
+    runs: runsPayload([runRow({
+      degraded_boards: [{ id: 'awesome', label: '论文清单跟踪', status: 'partial' }]
+    })])
+  });
+  await view.data.loadRuns();
+  const health = view.data.runHealth();
+  assert.equal(health.latest.status, 'ok');
+  assert.equal(health.latest.degradedBoards.length, 1);
+  assert.equal(health.latest.degradedBoards[0].id, 'awesome');
+  assert.equal(health.latest.degradedBoards[0].label, '论文清单跟踪');
+  assert.equal(health.latest.degradedBoards[0].status, 'partial');
+  await startApp(view, ['renderRunHealth']);
+  const line = view.element('runHealth');
+  assert.match(line.innerHTML, /快照降级：论文清单跟踪（partial）/);
+  assert.equal(line.className, 'run-health warn');
+});
+
 test('resolveView keeps analytics and compare inside their parent workspaces', () => {
   const data = loadData();
   const analytics = data.resolveView('#analytics');

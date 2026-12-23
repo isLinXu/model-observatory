@@ -2237,6 +2237,11 @@ MO.render = (() => {
     const blamed = [...latest.stepsFailed.map(item => `${item}（失败）`),
       ...latest.stepsMissing.map(item => `${item}（没跑到）`)];
     if (blamed.length) pieces.push(`没成功的步骤：${esc(blamed.join('、'))}`);
+    const degraded = Array.isArray(latest.degradedBoards) ? latest.degradedBoards : [];
+    if (degraded.length) {
+      const named = degraded.map(item => `${item.label}（${item.status}）`);
+      pieces.push(`快照降级：${esc(named.join('、'))}`);
+    }
     const age = ageInDays(latest.recordedAt);
     if (age !== null && age > 2) pieces.push(`距今 ${Math.floor(age)} 天`);
     if (health.kept > 1 && health.notOk) {
@@ -2246,7 +2251,7 @@ MO.render = (() => {
       (latest.runUrl ? ` <a href="${esc(latest.runUrl)}" target="_blank" rel="noopener noreferrer">看那次运行 ↗</a>` : '');
     host.title = health.covers
       ? `${health.covers}${latest.jobStatus ? `；作业状态 ${latest.jobStatus}` : ''}` : '';
-    host.className = `run-health ${latest.status === 'ok' ? 'good' : 'warn'}`;
+    host.className = `run-health ${latest.status === 'ok' && !degraded.length ? 'good' : 'warn'}`;
   }
 
   function renderOverall() {

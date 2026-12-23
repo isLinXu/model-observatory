@@ -221,5 +221,38 @@ class CliTest(unittest.TestCase):
                       "a page that fetches a file the build never copies is a 404, not an error")
 
 
+class DegradedBoardsTest(unittest.TestCase):
+    def test_non_ok_snapshots_are_surfaced_without_changing_step_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = pathlib.Path(tmp)
+            (data_dir / "awesome.json").write_text(json.dumps({"status": "partial"}), encoding="utf8")
+            (data_dir / "homc.json").write_text(json.dumps({"status": "ok"}), encoding="utf8")
+            (data_dir / "stars.json").write_text(json.dumps({"status": "STALE"}), encoding="utf8")
+            (data_dir / "tasks.json").write_text("{broken json", encoding="utf8")
+            entry = rr.record({"MO_STEPS_JSON": complete()}, at(), data_dir=data_dir)
+            self.assertEqual("ok", entry["status"])
+            self.assertEqual([
+                {"id": "stars", "label": "星星墙", "status": "stale"},
+                {"id": "awesome", "label": "论文清单跟踪", "status": "partial"},
+            ], entry["degraded_boards"])
+
+    def test_absent_data_dir_or_missing_files_report_no_degraded_boards(self):
+        self.assertEqual([], rr.read_degraded_boards(None))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual([], rr.read_degraded_boards(pathlib.Path(tmp)))
+
+    def test_check_reads_degraded_boards_from_data_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = pathlib.Path(tmp)
+            (data_dir / "awesome.json").write_text(json.dumps({"status": "partial"}), encoding="utf8")
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), patch("os.environ", {"MO_STEPS_JSON": complete()}):
+                code = rr.main(["--data-dir", str(data_dir), "--check"], at=at())
+            self.assertEqual(0, code)
+            printed = json.loads(stdout.getvalue())
+            self.assertEqual([{"id": "awesome", "label": "论文清单跟踪", "status": "partial"}],
+                             printed["degraded_boards"])
+
+
 if __name__ == "__main__":
     unittest.main()
