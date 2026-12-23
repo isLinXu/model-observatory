@@ -492,13 +492,24 @@ def publish(data_dir: Path, at: dt.datetime, *, login: str = DEFAULT_LOGIN,
         "edges": graph["edges"],
         "warnings": warnings,
     })
-    atomic_json_write(data_dir / "stars_repos.json", {
-        "schema_version": SCHEMA_VERSION,
-        "source": source_meta(login),
-        "captured_at": attempt,
-        "count": len(rows),
-        "rows": [{**row, "c": graph["assignment"].get(row["n"], UNKNOWN_CLUSTER)} for row in rows],
-    })
+    detail_rows = [{**row, "c": graph["assignment"].get(row["n"], UNKNOWN_CLUSTER)} for row in rows]
+    detail_path = data_dir / "stars_repos.json"
+    source = source_meta(login)
+    existing_detail = load_previous(detail_path)
+    # Skip rewriting the 1 MB+ detail file when only the run clock moved;
+    # stars.json and stars_history.json still carry today's fresh captured_at.
+    if not (isinstance(existing_detail, dict)
+            and existing_detail.get("schema_version") == SCHEMA_VERSION
+            and existing_detail.get("source") == source
+            and existing_detail.get("count") == len(detail_rows)
+            and existing_detail.get("rows") == detail_rows):
+        atomic_json_write(detail_path, {
+            "schema_version": SCHEMA_VERSION,
+            "source": source,
+            "captured_at": attempt,
+            "count": len(detail_rows),
+            "rows": detail_rows,
+        })
     history_path = data_dir / "stars_history.json"
     history = load_previous(history_path)
     history = history if isinstance(history, dict) else {}

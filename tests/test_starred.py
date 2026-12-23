@@ -642,6 +642,32 @@ class PublishTests(unittest.TestCase):
         self.assertNotIn("secret", text)
         self.assertEqual(json.loads(text)["error"], "无法访问 GitHub API。")
 
+    def test_unchanged_detail_rows_keep_existing_stars_repos_file(self):
+        self.successful_publish()
+        detail_path = self.dir / "stars_repos.json"
+        before = detail_path.read_bytes()
+        items = fixture_items()
+        header = f'<https://api.github.com/x?per_page=1&page={len(items)}>; rel="last"'
+        self.assertEqual(
+            cs.publish(self.dir, at(hour=9), login="isLinXu", headers=self.token,
+                       getter=page_getter({1: items}), opener=opener_for([items[0]], {"Link": header})),
+            "ok",
+        )
+        graph = json.loads((self.dir / "stars.json").read_text(encoding="utf-8"))
+        self.assertEqual(graph["captured_at"], "2026-11-01T09:00:00Z")
+        self.assertEqual(detail_path.read_bytes(), before)
+
+        changed = [dict(row) for row in items]
+        changed[0]["stargazers_count"] = int(changed[0]["stargazers_count"]) + 1
+        self.assertEqual(
+            cs.publish(self.dir, at(hour=10), login="isLinXu", headers=self.token,
+                       getter=page_getter({1: changed}), opener=opener_for([changed[0]], {"Link": header})),
+            "ok",
+        )
+        detail = json.loads(detail_path.read_text(encoding="utf-8"))
+        self.assertEqual(detail["captured_at"], "2026-11-01T10:00:00Z")
+        self.assertNotEqual(detail_path.read_bytes(), before)
+
 
 class BuildTests(unittest.TestCase):
     def test_star_snapshots_are_optional_and_copied_when_present(self):

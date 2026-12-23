@@ -108,7 +108,7 @@ GitHub Actions 使用 `GITHUB_TOKEN` 写入快照，不需要额外配置 GitHub
 
 **没有 ESLint，也没有 Ruff，这是决定而不是遗漏。** 本站的定位是没有打包器、没有类型检查、依赖只有 `requirements.txt` 里那一个包；装 linter 意味着加依赖、加配置，并让 CI 先 `npm install`。而这个仓库真正犯过的错从来不是风格，是两类别的东西：**「这个文件从没被任何运行时解析过」**（`index.html` 一个个加载普通脚本，一个语法错就是一块空栏目）和**「字符串对不上」**（页面点名的脚本、栏目查的 DOM id、构建发布的文件名）。前者由 `tests/test_syntax.py` 付账——`node --check` 用页面自己的解析器扫 `site/*.js` 与前端测试，Python 侧用内建 `compile()`，**装什么都不用**；后者由 `tests/test_wiring.py` 付账。node 不在 PATH 时那条测试报 `skip` 而不是通过：没跑过的检查不能说跑过了。
 
-两个已知会变的下游事实记在这里，等 dependabot 的 PR 或单独一次决定，而不是顺手盲升。两条都是今天读 `action.yml` 与 GitHub 公告核对过的：**六个动作里有两个声明 `using: node20`**——`actions/configure-pages@v5` 与 `actions/deploy-pages@v4`（`checkout`／`setup-python`／`setup-node` 那三个声明 `node24`，`upload-pages-artifact@v4` 是 composite 动作、自己没有运行时），Node 20 正在被 Actions 淘汰，前两者的现行 major 分别是 v6 与 v5；**`ubuntu-latest` 从 2026-10-19 起在数周内逐步切到 Ubuntu 26.04**（公告说 2026-11-19 前完成），影响的是采集器的运行环境而不是本站代码。两者都不是今天红的原因，所以不在这里替它们做决定。
+两个下游事实记在这里以便追踪（版本号以 `.github/workflows/pages.yml` 为准）：**此前声明 `using: node20` 的 `actions/configure-pages` 与 `actions/deploy-pages` 已由 Dependabot 分别升至 `@v6.0.0` 与 `@v5.0.1`**，其余动作当前为 `actions/checkout@v7.0.1`、`actions/setup-python@v7.1.0`、`actions/setup-node@v6`、`actions/upload-pages-artifact@v5.0.0`；**`ubuntu-latest` 从 2026-10-19 起逐步切到 Ubuntu 26.04**（公告说 2026-11-19 前完成），影响的是采集器的运行环境而不是本站代码。
 
 ### 采集健康：这次运行自己说了什么
 
@@ -118,7 +118,7 @@ GitHub Actions 使用 `GITHUB_TOKEN` 写入快照，不需要额外配置 GitHub
 
 - **读 `outcome`，不读 `conclusion`。** 一个在 `continue-on-error` 下面失败的步骤，Actions 给的 `conclusion` 是 `success`（那是作业的决定），`outcome` 才是 `failure`（那是发生的事）。用前者写健康记录，会恰好对这份文件存在的理由说「没问题」。
 - **`unknown` 是一个答案，不是占位。** 没有步骤映射（这脚本单独跑、或那段 JSON 解析不了）时，文件只说「这趟跑过，没交出步骤结果」；它**不会**默认成 `ok`，也不会把 16 步全列成「没跑到」——一个 JSON 的缺席不支持「所有采集都被跳过」这种断言。
-- **`partial` 与 `failed` 的分别是运行自己给的**：作业状态是 `failure`/`cancelled` 就写 `failed`，作业扛过去了但有步骤没产出就写 `partial`，两个列表（`steps_failed`／`steps_missing`）用步骤的中文标签点名是哪一步。
+- **`partial` 与 `failed` 的分别是运行自己给的**：作业状态是 `failure`/`cancelled` 就写 `failed`，作业扛过去了但有步骤没产出就写 `partial`，两个列表（`steps_failed`／`steps_missing`）用步骤的中文标签点名是哪一步。另设 **`degraded_boards`** 汇总「步骤本身退出码为 0、但产出快照顶层 `status` 非 `ok`」的看板（例如 `awesome.json` 为 `partial` 或 `stale`），与 `status` 分列以免把「0 步没成功」误写成步骤失败；首页健康行会在存在 `degraded_boards` 时一并点名并转成提醒色。
 - **这份记录只说自己那段**：`covers` 写明它覆盖采集与索引，而**构建与 Pages 部署排在这份记录提交之后**，所以这行绿不等于站点更新了。步骤清单里没有 `Build`／`Deploy`，不是遗漏，是因为它们的结果此刻还不存在。
 
 还有一条不在口径里而在位置上：`data/runs.json` 由这一步写、由同一次运行的提交步骤带进仓库，所以**它描述的正是发布它的那次提交**；那一步带 `if: ${{ !cancelled() }}`，作业硬失败时（后续步骤被跳过、`job.status` 为 failure）它仍会写——那正是最需要留下记录的一次，而被主动取消的作业不写、也不假装写过。本地 `_site/` 里今天没有这个文件（只有 CI 会写它），页面因此显示「这台浏览器没读到运行记录——读不到不等于采集失败」，并把原因放进 `title`：一次浏览器里失败的 fetch 不是一次失败的采集。同一句话也在 `loadAll` 抛错的兜底分支里画——主数据读坏了，健康行恰恰最有用。
